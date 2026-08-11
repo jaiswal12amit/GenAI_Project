@@ -53,7 +53,7 @@ def fetch_page(url):
         response = requests.get(
             url,
             timeout=10,
-            verify=False,
+            verify=True,
             headers={
                 "User-Agent": "Mozilla/5.0"
             }
@@ -103,7 +103,7 @@ def collect_links(start_url, max_pages=30):
         response = requests.get(
             start_url,
             timeout=10,
-            verify=False,
+            verify=True,
             headers={
                 "User-Agent": "Mozilla/5.0"
             }

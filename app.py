@@ -20,6 +20,7 @@ from backend.vector_store import (
     create_vector_store,
     load_vector_store,
     delete_vector_store,
+    delete_source_from_vector_store,
     vector_store_exists,
 )
 
@@ -55,6 +56,12 @@ if "confirm_delete" not in st.session_state:
 
 if "kb_created" not in st.session_state:
     st.session_state.kb_created = False
+
+if "pending_delete_source" not in st.session_state:
+    st.session_state.pending_delete_source = None
+
+if "pending_delete_label" not in st.session_state:
+    st.session_state.pending_delete_label = None
 
 
 # ==========================================
@@ -129,7 +136,13 @@ if create_kb:
         st.warning("⚠ Please upload at least one PDF or enter one URL.")
         st.stop()
 
-    with st.spinner("📚 Creating Knowledge Base..."):
+    existing_kb = vector_store_exists()
+
+    with st.spinner(
+        "📚 Updating Knowledge Base..."
+        if existing_kb
+        else "📚 Creating Knowledge Base..."
+    ):
 
         # ----------------------------
         # Load Documents
@@ -183,7 +196,10 @@ if create_kb:
 
     st.balloons()
 
-    st.success("✅ Knowledge Base Created Successfully!")
+    if existing_kb:
+        st.success("✅ New files added to the existing Knowledge Base!")
+    else:
+        st.success("✅ Knowledge Base Created Successfully!")
 
 
 
@@ -244,29 +260,73 @@ if view_kb:
 
             st.divider()
 
+            if st.session_state.pending_delete_source:
+
+                label = st.session_state.pending_delete_label or st.session_state.pending_delete_source
+
+                st.warning(
+                    f"⚠️ Are you sure you want to delete **{label}** from the Knowledge Base?"
+                )
+
+                col_yes, col_no = st.columns(2)
+
+                with col_yes:
+                    if st.button("✅ Yes, delete", use_container_width=True):
+                        try:
+                            deleted = delete_source_from_vector_store(label)
+                            st.session_state.pending_delete_source = None
+                            st.session_state.pending_delete_label = None
+
+                            if deleted:
+                                st.success(f"✅ Removed {deleted} chunks from {label}")
+                                st.rerun()
+                            else:
+                                st.warning(f"⚠ No chunks found for {label}")
+                        except Exception as e:
+                            st.error(f"❌ {e}")
+
+                with col_no:
+                    if st.button("❌ Cancel", use_container_width=True):
+                        st.session_state.pending_delete_source = None
+                        st.session_state.pending_delete_label = None
+                        st.rerun()
+
             for source, chunk_count in sorted(sources.items()):
 
-                if source.startswith("http"):
+                source_key = f"delete_source_{abs(hash(source))}"
 
-                    st.info(
-                        f"""
+                col_source, col_delete = st.columns([5, 1])
+
+                with col_source:
+                    if source.startswith("http"):
+
+                        st.info(
+                            f"""
 🌐 **Website**
 
 {source}
 
 **Chunks :** {chunk_count}
 """
-                    )
+                        )
 
-                else:
+                    else:
 
-                    st.success(
-                        f"""
+                        st.success(
+                            f"""
 📄 **{Path(source).name}**
 
 **Chunks :** {chunk_count}
 """
-                    )
+                        )
+
+                with col_delete:
+                    delete_label = Path(source).name if not source.startswith("http") else source
+
+                    if st.button("🗑", key=source_key, use_container_width=True):
+                        st.session_state.pending_delete_source = source
+                        st.session_state.pending_delete_label = delete_label
+                        st.rerun()
 
         except Exception as e:
 
@@ -293,6 +353,10 @@ if st.session_state.confirm_delete:
             use_container_width=True,
         ):
 
+            # Close the confirmation immediately so it does not remain open
+            # while the database is being removed.
+            st.session_state.confirm_delete = False
+
             try:
 
                 with st.spinner("Deleting Knowledge Base..."):
@@ -305,7 +369,6 @@ if st.session_state.confirm_delete:
 
                     # Reset Session State
                     st.session_state.messages = []
-                    st.session_state.confirm_delete = False
                     st.session_state.kb_created = False
 
                 st.success(

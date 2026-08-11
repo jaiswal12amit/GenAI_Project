@@ -153,14 +153,13 @@ def ask_question(question: str, session_id: str = "default"):
         history = get_session_history(session_id)
 
         retriever = build_retriever()
-
         documents = retriever.invoke(question)
 
-        chain = build_rag_chain()
-
-        answer = chain.invoke(
+        context = format_docs(documents)
+        answer = (prompt | llm | StrOutputParser()).invoke(
             {
-                "question": question
+                "context": context,
+                "question": question,
             }
         )
 
